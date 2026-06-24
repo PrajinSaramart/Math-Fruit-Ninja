@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Math Fruit Ninja AR</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Mitr:wght@400;600&display=swap" rel="stylesheet">
+
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Mitr', 'Chakra Petch', sans-serif;
+      overflow: hidden;
+      background-color: #0b0f19;
+      user-select: none;
+    }
+    .neon-text {
+      text-shadow: 0 0 10px rgba(59, 130, 246, 0.8), 0 0 20px rgba(59, 130, 246, 0.4);
+    }
+    .neon-border {
+      box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+    }
+    /* ซ่อนวิดีโอกล้องจริง */
+    #webcam {
+      transform: scaleX(-1);
+      display: none;
+    }
+    /* ทำให้ Canvas ซ้อนทับพอดีหน้าจอ */
+    #gameCanvas {
+      transform: scaleX(-1); /* ส่องกระจกเพื่อให้ควบคุมง่ายเป็นธรรมชาติ */
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen text-white select-none">
+
+  <!-- เสียงและองค์ประกอบการโหลด -->
+  <div id="loadingScreen" class="absolute inset-0 bg-slate-950 flex flex-col items-center justify-center z-50 transition-opacity duration-500">
+    <div class="text-center">
+      <div class="inline-block animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-blue-500 mb-4"></div>
+      <h2 class="text-2xl font-bold text-blue-400">กำลังโหลดโมเดล AI ตรวจจับมือ...</h2>
+      <p class="text-gray-400 mt-2 text-sm">กรุณารอสักครู่ (รองรับทั้งกล้องและระบบสัมผัส/เมาส์สำรอง)</p>
+    </div>
+  </div>
+
+  <!-- วิดีโอต้นฉบับซ่อนไว้ -->
+  <video id="webcam" autoplay playsinline></video>
+
+  <!-- Canvas สำหรับเล่นเกมหลัก -->
+  <canvas id="gameCanvas" class="absolute inset-0 w-full h-full object-cover"></canvas>
+
+  <!-- UI Overlay - หน้าจอเริ่มต้น (Start Screen) -->
+  <div id="startScreen" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/90 z-30 px-4">
+    <div class="max-w-md w-full bg-slate-800/80 p-8 rounded-3xl border-2 border-blue-500/30 text-center backdrop-blur-md shadow-2xl relative overflow-hidden">
+      <div class="absolute -top-10 -left-10 w-40 h-40 bg-blue-500/10 rounded-full blur-2xl"></div>
+      <div class="absolute -bottom-10 -right-10 w-40 h-40 bg-purple-500/10 rounded-full blur-2xl"></div>
+      
+      <!-- Logo -->
+      <div class="mb-6">
+        <span class="inline-block bg-blue-500/20 text-blue-400 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase border border-blue-500/30 mb-2">AR MATH GAME</span>
+        <h1 class="text-4xl md:text-5xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-teal-400 to-emerald-400 drop-shadow-lg">
+          MATH FRUIT
+        </h1>
+        <h1 class="text-4xl md:text-5xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500 drop-shadow-lg mt-1">
+          NINJA <i class="fa-solid fa-bolt text-yellow-400 animate-pulse"></i>
+        </h1>
+      </div>
+
+      <!-- คำแนะนำการเล่น -->
+      <div class="space-y-3 my-6 text-left text-sm bg-slate-900/50 p-4 rounded-xl border border-slate-700">
+        <h3 class="font-bold text-yellow-400 text-base border-b border-slate-700 pb-1.5"><i class="fa-solid fa-gamepad mr-2"></i>วิธีเล่น</h3>
+        <p class="flex items-start"><span class="text-blue-400 font-bold mr-2">1.</span>อนุญาตให้ใช้กล้องเว็บแคมเพื่อเริ่มการทำงานของ AR</p>
+        <p class="flex items-start"><span class="text-blue-400 font-bold mr-2">2.</span>ใช้ <strong class="text-blue-300">"นิ้วชี้"</strong> ของคุณลากพาดผ่านผลไม้เพื่อตัดคำตอบที่ถูกต้อง</p>
+        <p class="flex items-start"><span class="text-blue-400 font-bold mr-2">3.</span>ตอบคำถามคณิตศาสตร์บวกเลขให้ได้คะแนนสูงสุดใน 15 ข้อ!</p>
+        <p class="flex items-start text-xs text-slate-400 mt-2"><i class="fa-solid fa-circle-info mr-1.5 mt-0.5"></i> หากไม่มีกล้อง หรือตรวจไม่พบมือ สามารถใช้ <strong class="text-amber-400">เมาส์ลากตัด</strong> แทนได้ทันที</p>
+      </div>
+
+      <!-- ปุ่มเล่น -->
+      <button id="btnStartGame" class="w-full py-4 bg-gradient-to-r from-blue-500 to-teal-500 hover:from-blue-600 hover:to-teal-600 text-white font-bold text-lg rounded-2xl shadow-lg transform hover:scale-[1.02] transition-all duration-200 neon-border flex items-center justify-center gap-3">
+        <i class="fa-solid fa-play"></i> เริ่มเล่นเกมส์เลย
+      </button>
+
+      <!-- โหมดสลับกล้อง / เมาส์ -->
+      <div class="mt-4 flex justify-between items-center text-xs text-gray-400">
+        <span id="cameraStatus"><i class="fa-solid fa-circle text-red-500 mr-1 animate-pulse"></i> กล้องยังไม่เปิด</span>
+        <button id="toggleControlMode" class="text-blue-400 hover:underline">
+          <i class="fa-solid fa-computer-mouse mr-1"></i> สลับโหมดควบคุม
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- UI Overlay - HUD หน้าจอขณะเล่นเกม -->
+  <div id="gameHUD" class="hidden absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-4 md:p-6">
+    <!-- ส่วนบน: โจทย์ และ คะแนน -->
+    <div class="flex flex-col md:flex-row justify-between items-center gap-3 w-full">
+      <!-- คะแนน & จำนวนข้อ -->
+      <div class="flex gap-4 w-full md:w-auto justify-between md:justify-start">
+        <div class="bg-slate-900/80 border border-blue-500/30 px-5 py-2.5 rounded-2xl backdrop-blur-md flex items-center gap-3">
+          <i class="fa-solid fa-star text-yellow-400 text-lg"></i>
+          <div>
+            <div class="text-[10px] text-gray-400 uppercase tracking-widest font-bold">SCORE</div>
+            <div id="hudScore" class="text-xl font-black text-white">0</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/80 border border-blue-500/30 px-5 py-2.5 rounded-2xl backdrop-blur-md flex items-center gap-3">
+          <i class="fa-solid fa-clipboard-question text-teal-400 text-lg"></i>
+          <div>
+            <div class="text-[10px] text-gray-400 uppercase tracking-widest font-bold">PROGRESS</div>
+            <div id="hudProgress" class="text-xl font-black text-white">1/15</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- แผงโจทย์ตรงกลางเด่นๆ -->
+      <div class="bg-slate-900/90 border-2 border-yellow-500/50 px-8 py-3 rounded-3xl backdrop-blur-md text-center shadow-lg transform -translate-y-1 md:translate-y-0 neon-border min-w-[240px]">
+        <div class="text-xs text-yellow-400 uppercase tracking-widest font-bold mb-0.5">ตัดผลไม้ที่มีคำตอบ!</div>
+        <div id="hudQuestion" class="text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-orange-400 to-yellow-300 tracking-wide font-mono">
+          5 + 3 = ?
+        </div>
+      </div>
+
+      <!-- สถานะตัวตรวจจับมือ -->
+      <div class="bg-slate-900/80 border border-blue-500/30 px-5 py-2.5 rounded-2xl backdrop-blur-md flex items-center gap-3 self-end md:self-auto">
+        <div id="statusIndicator" class="w-3.5 h-3.5 rounded-full bg-amber-500 animate-pulse"></div>
+        <div class="text-right">
+          <div class="text-[10px] text-gray-400 uppercase tracking-widest font-bold">CONTROL</div>
+          <div id="hudControlStatus" class="text-sm font-bold text-white">กำลังเปิดกล้อง...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ส่วนล่าง: ปุ่มช่วยเหลือ/กลับหน้าแรก -->
+    <div class="flex justify-between items-center w-full pointer-events-auto">
+      <button id="btnQuit" class="px-4 py-2 bg-red-600/80 hover:bg-red-700 text-white font-bold text-xs rounded-xl backdrop-blur-sm border border-red-500/30 transition-all flex items-center gap-1.5">
+        <i class="fa-solid fa-arrow-left"></i> ยอมแพ้
+      </button>
+      <div class="text-xs bg-slate-900/60 px-3 py-1.5 rounded-lg text-slate-300 backdrop-blur-sm">
+        <span class="hidden md:inline"><i class="fa-solid fa-hand-point-up text-blue-400 animate-bounce mr-1"></i> วาดนิ้วผ่านคำตอบเพื่อสับผลไม้!</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- UI Overlay - หน้าจอสรุปคะแนนเมื่อเล่นเสร็จ (Summary Screen) -->
+  <div id="summaryScreen" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-950/95 z-30 px-4">
+    <div class="max-w-md w-full bg-slate-900 border-2 border-yellow-500/40 p-8 rounded-3xl text-center shadow-2xl relative overflow-hidden">
+      <!-- Confetti decor -->
+      <div class="absolute top-4 left-4 text-yellow-500/30 text-3xl transform -rotate-12"><i class="fa-solid fa-crown"></i></div>
+      <div class="absolute bottom-4 right-4 text-blue-500/30 text-3xl transform rotate-12"><i class="fa-solid fa-trophy"></i></div>
+
+      <div class="mb-6">
+        <span class="inline-block bg-yellow-500/20 text-yellow-400 px-4 py-1 rounded-full text-xs font-semibold uppercase border border-yellow-500/30 mb-2">ยินดีด้วย! คุณทำภารกิจสำเร็จ</span>
+        <h2 class="text-3xl font-black text-white">สรุปคะแนนของคุณ</h2>
+      </div>
+
+      <!-- สรุปตัวเลขวงกลม -->
+      <div class="relative w-40 h-40 mx-auto my-6 flex items-center justify-center">
+        <svg class="absolute inset-0 w-full h-full transform -rotate-90">
+          <circle cx="80" cy="80" r="70" stroke="#1e293b" stroke-width="12" fill="transparent" />
+          <circle id="scoreProgressCircle" cx="80" cy="80" r="70" stroke="#f59e0b" stroke-width="12" fill="transparent" stroke-dasharray="440" stroke-dashoffset="440" stroke-linecap="round" class="transition-all duration-1000" />
+        </svg>
+        <div class="text-center z-10">
+          <div id="finalScore" class="text-4xl font-black text-yellow-400">0</div>
+          <div class="text-xs text-gray-400 mt-1">คะแนนเต็ม 1,500</div>
+        </div>
+      </div>
+
+      <!-- รายละเอียดสถิติ -->
+      <div class="grid grid-cols-2 gap-3 my-6 text-sm">
+        <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700">
+          <div class="text-gray-400 text-xs">ตอบถูกทั้งหมด</div>
+          <div id="correctCount" class="text-lg font-bold text-emerald-400">0 / 15 ข้อ</div>
+        </div>
+        <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700">
+          <div class="text-gray-400 text-xs">ระดับความแม่นยำ</div>
+          <div id="accuracyRate" class="text-lg font-bold text-blue-400">0%</div>
+        </div>
+      </div>
+
+      <p id="evaluationMsg" class="text-slate-300 font-medium mb-6">คุณคือปรมาจารย์นินจาคณิตศาสตร์!</p>
+
+      <div class="space-y-3">
+        <button id="btnRestart" class="w-full py-4 bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-600 hover:to-orange-600 text-white font-bold text-lg rounded-2xl shadow-lg transition duration-200 flex items-center justify-center gap-2">
+          <i class="fa-solid fa-rotate-right"></i> เล่นใหม่อีกครั้ง
+        </button>
+        <button id="btnBackToHome" class="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm rounded-xl transition duration-200">
+          กลับสู่หน้าแรก
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ระบบเสียงและการแจ้งเตือนภายในเกม (Custom Modal ในแบบ HUD) -->
+  <div id="customAlert" class="hidden absolute top-24 left-1/2 transform -translate-x-1/2 bg-slate-900/90 border border-amber-500/50 px-6 py-3 rounded-2xl z-40 text-center shadow-xl pointer-events-none transition-all duration-300 opacity-0 scale-95">
+    <p id="alertMessage" class="text-amber-400 font-semibold text-sm">ข้อความแจ้งเตือน</p>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. ระบบเสียง Web Audio API (Synthesizer)
+    // ==========================================
+    class SoundEffects {
+      constructor() {
+        this.ctx = null;
+      }
+      init() {
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+      }
+      playSlice() {
+        this.init();
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(800, this.ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(150, this.ctx.currentTime + 0.15);
+        
+        gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.15);
+        
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + 0.15);
+      }
+      playCorrect() {
+        this.init();
+        const now = this.ctx.currentTime;
+        const playTone = (freq, start, duration) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.2, start);
+          gain.gain.exponentialRampToValueAtTime(0.01, start + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(start);
+          osc.stop(start + duration);
+        };
+        playTone(523.25, now, 0.1); // C5
+        playTone(659.25, now + 0.08, 0.1); // E5
+        playTone(783.99, now + 0.16, 0.25); // G5
+      }
+      playWrong() {
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.setValueAtTime(130, now + 0.1);
+        
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(now + 0.35);
+      }
+      playVictory() {
+        this.init();
+        const now = this.ctx.currentTime;
+        // บรรเลงเพลงสั้นฉลองชัยชนะ
+        const notes = [
+          {f: 523.25, d: 0.15}, // C5
+          {f: 587.33, d: 0.15}, // D5
+          {f: 659.25, d: 0.15}, // E5
+          {f: 783.99, d: 0.2},  // G5
+          {f: 659.25, d: 0.15}, // E5
+          {f: 783.99, d: 0.4}   // G5 (Long)
+        ];
+        let currentStart = now;
+        notes.forEach(note => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(note.f, currentStart);
+          gain.gain.setValueAtTime(0.15, currentStart);
+          gain.gain.exponentialRampToValueAtTime(0.005, currentStart + note.d);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(currentStart);
+          osc.stop(currentStart + note.d);
+          currentStart += note.d * 0.85;
+        });
+      }
+    }
+
+    const sfx = new SoundEffects();
+
+    // ==========================================
+    // 2. การจัดการภาพและพิกัดความละเอียดแบบ 3D Pixar Style Gradients
+    // ==========================================
+    // ใช้ Canvas 2D ในการวาดผลไม้จำลองทรงกลมมีมิติ แสงตกกระทบแบบ Pixar 3D
+    function drawFruit(ctx, type, x, y, r, label, angle, isSliced = false, sliceDir = 1, fade = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.globalAlpha = fade;
+
+      // สีผลไม้ (Primary และ Shadow)
+      let primaryGrad, innerGrad, highlightColor;
+      
+      switch (type) {
+        case 'watermelon': // แตงโม
+          primaryGrad = ctx.createRadialGradient(-r/3, -r/3, r/10, 0, 0, r);
+          primaryGrad.addColorStop(0, '#4ade80'); // เขียวสว่างโดดเด่น
+          primaryGrad.addColorStop(0.6, '#166534'); // เขียวเข้ม
+          primaryGrad.addColorStop(1, '#14532d'); // ดำเขียว
+          
+          innerGrad = '#ef4444'; // เนื้อแดง
+          highlightColor = 'rgba(255,255,255,0.4)';
+          break;
+        case 'orange': // ส้ม
+          primaryGrad = ctx.createRadialGradient(-r/3, -r/3, r/10, 0, 0, r);
+          primaryGrad.addColorStop(0, '#fb923c'); // ส้มสว่าง
+          primaryGrad.addColorStop(0.7, '#ea580c'); // ส้มเฉดเข้ม
+          primaryGrad.addColorStop(1, '#9a3412');
+          
+          innerGrad = '#fed7aa';
+          highlightColor = 'rgba(255,255,255,0.5)';
+          break;
+        case 'lemon': // มะนาวสีเหลืองอมเขียว
+          primaryGrad = ctx.createRadialGradient(-r/3, -r/3, r/10, 0, 0, r);
+          primaryGrad.addColorStop(0, '#facc15'); // เหลืองสว่าง
+          primaryGrad.addColorStop(0.7, '#ca8a04'); // เหลืองเข้มมะนาว
+          primaryGrad.addColorStop(1, '#854d0e');
+          
+          innerGrad = '#fef08a';
+          highlightColor = 'rgba(255,255,255,0.5)';
+          break;
+      }
+
+      if (!isSliced) {
+        // วาดผลไม้เต็มลูก: บอดี้เงา Pixar
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = primaryGrad;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+        ctx.shadowBlur = 15;
+        ctx.shadowOffsetY = 8;
+        ctx.fill();
+        ctx.shadowColor = 'transparent'; // รีเซ็ตเงา
+
+        // วาดลายเส้นรายละเอียดบางส่วนเพื่อให้มีสไตล์
+        if (type === 'watermelon') {
+          ctx.strokeStyle = '#14532d';
+          ctx.lineWidth = 4;
+          for (let i = -3; i <= 3; i++) {
+            ctx.beginPath();
+            ctx.arc(i*5, 0, r - 4, Math.PI * 0.1, Math.PI * 0.9);
+            ctx.stroke();
+          }
+        } else if (type === 'orange' || type === 'lemon') {
+          // วาดจุดผิวผลไม้เล็กน้อย
+          ctx.fillStyle = 'rgba(0,0,0,0.1)';
+          for (let i = 0; i < 8; i++) {
+            const rx = (Math.random() - 0.5) * r * 0.7;
+            const ry = (Math.random() - 0.5) * r * 0.7;
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2, 0, Math.PI*2);
+            ctx.fill();
+          }
+        }
+
+        // วาดไฮไลท์แสงตกกระทบ 3D ด้านบนขวา
+        ctx.beginPath();
+        ctx.ellipse(-r/3, -r/3, r/3, r/5, -Math.PI/4, 0, Math.PI*2);
+        ctx.fillStyle = highlightColor;
+        ctx.fill();
+
+        // ตัวก้านใบไม้สีเขียวเล็กๆ น่ารัก
+        ctx.beginPath();
+        ctx.ellipse(0, -r, r/5, r/10, Math.PI/4, 0, Math.PI*2);
+        ctx.fillStyle = '#15803d';
+        ctx.fill();
+
+        // ตัวเลขคำตอบบนผลไม้ (พื้นหลังป้ายวงกลมนีออนแบบลอยตัว)
+        ctx.beginPath();
+        ctx.arc(0, 5, r*0.5, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = 'rgba(255,255,255,0.5)';
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // วาดข้อความตัวเลข
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold ${Math.floor(r * 0.55)}px 'Chakra Petch', 'Mitr', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 0, 5);
+
+      } else {
+        // วาดแบบโดนฟันแยกออกครึ่งลูก (ซีกที่ผ่า)
+        // ควบคุมทิศทางแยกชิ้นซ้ายหรือขวา
+        const offset = r * 0.4 * sliceDir;
+        ctx.translate(offset, 0);
+
+        ctx.beginPath();
+        // วาดวงกลมครึ่งซีก
+        if (sliceDir < 0) {
+          ctx.arc(0, 0, r, Math.PI*0.5, Math.PI*1.5);
+        } else {
+          ctx.arc(0, 0, r, Math.PI*1.5, Math.PI*0.5);
+        }
+        ctx.closePath();
+        ctx.fillStyle = primaryGrad;
+        ctx.fill();
+
+        // ด้านเนื้อในที่ถูกตัด
+        ctx.beginPath();
+        if (sliceDir < 0) {
+          ctx.ellipse(0, 0, r*0.15, r, 0, 0, Math.PI*2);
+        } else {
+          ctx.ellipse(0, 0, r*0.15, r, 0, 0, Math.PI*2);
+        }
+        ctx.fillStyle = innerGrad;
+        ctx.fill();
+
+        // เมล็ดผลไม้เล็กน้อยในด้านตัด
+        if (type === 'watermelon') {
+          ctx.fillStyle = '#000000';
+          ctx.beginPath();
+          ctx.arc(-2, -r/3, 3, 0, Math.PI*2);
+          ctx.arc(2, r/3, 3, 0, Math.PI*2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // ==========================================
+    // 3. ตัวแปลโครงสร้างและระบบสุ่มข้อสอบ
+    // ==========================================
+    // สร้างคลังโจทย์ 60 ข้อ
+    const questionBank = [];
+    function generateQuestionBank() {
+      questionBank.length = 0;
+      // สุ่มสร้างโจทย์บวกเลขที่มีคำตอบไม่เกิน 20
+      while (questionBank.length < 60) {
+        const a = Math.floor(Math.random() * 11) + 1; // 1-11
+        const b = Math.floor(Math.random() * (20 - a)) + 1; // ผลรวมไม่เกิน 20
+        const answer = a + b;
+        
+        // ป้องกันคำตอบซ้ำที่มีลักษณะโจทย์เดิมเป๊ะๆ
+        const idStr = `${a}+${b}`;
+        if (!questionBank.some(q => q.id === idStr)) {
+          // สุ่มสร้างคำตอบหลอกอีก 2 ตัว (ใกล้เคียง แต่ต้องไม่เท่ากับคำตอบจริง และอยู่ในช่วง 1-20)
+          let wrong1, wrong2;
+          do {
+            wrong1 = answer + (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 3) + 1);
+          } while (wrong1 === answer || wrong1 < 1 || wrong1 > 20);
+
+          do {
+            wrong2 = answer + (Math.random() > 0.5 ? 1 : -1) * (Math.floor(Math.random() * 3) + 1);
+          } while (wrong2 === answer || wrong2 === wrong1 || wrong2 < 1 || wrong2 > 20);
+
+          questionBank.push({
+            id: idStr,
+            questionText: `${a} + ${b} = ?`,
+            correctAnswer: answer,
+            wrongAnswers: [wrong1, wrong2]
+          });
+        }
+      }
+    }
+
+    // ==========================================
+    // 4. คลาสผลไม้ที่เคลื่อนที่และเด้งไปมาในจอ
+    // ==========================================
+    class GameFruit {
+      constructor(type, label, isCorrect, canvasWidth, canvasHeight) {
+        this.type = type; // 'watermelon', 'orange', 'lemon'
+        this.label = label; // ตัวเลขบนผลไม้
+        this.isCorrect = isCorrect; // เป็นคำตอบที่ถูกต้องหรือไม่
+        this.r = Math.min(canvasWidth, canvasHeight) * 0.08; // รัศมีตามขนาดจอ
+        if (this.r < 40) this.r = 40;
+        if (this.r > 70) this.r = 70;
+
+        // สุ่มจุดเกิด (ขอบจอซ้าย ขวา หรือล่าง)
+        this.x = Math.random() * (canvasWidth - this.r * 2) + this.r;
+        this.y = canvasHeight + this.r; // เกิดที่พิกัดล่างสุดเพื่อพุ่งขึ้น
+
+        // แรงพุ่งเด้ง
+        this.vx = (Math.random() - 0.5) * 6;
+        this.vy = -(Math.random() * 6 + 12); // พุ่งขึ้นในแนวดิ่ง
+        this.gravity = 0.18; // แรงโน้มถ่วงจำลอง
+
+        this.angle = Math.random() * Math.PI * 2;
+        this.vAngle = (Math.random() - 0.5) * 0.03; // หมุนรอบตัวเอง
+
+        this.isSliced = false;
+        this.sliceTime = 0;
+        this.sliceAngle = 0;
+        this.fade = 1;
+        this.half1Vy = 0;
+        this.half2Vy = 0;
+      }
+
+      update(width, height) {
+        if (!this.isSliced) {
+          // ฟิสิกส์ลอยตัวและเด้งขอบจอ
+          this.vy += this.gravity;
+          this.x += this.vx;
+          this.y += this.vy;
+          this.angle += this.vAngle;
+
+          // เด้งชนกำแพงซ้าย-ขวา
+          if (this.x - this.r < 0) {
+            this.x = this.r;
+            this.vx *= -1;
+          } else if (this.x + this.r > width) {
+            this.x = width - this.r;
+            this.vx *= -1;
+          }
+
+          // การเด้งพื้น (ไม่ให้หายลงขอบล่างเว้นแต่ผ่านจุดสูงสุดมาแล้วและร่วงไปเลย)
+          if (this.y - this.r < 0) {
+            this.y = this.r;
+            this.vy *= -1;
+          }
+        } else {
+          // โดนหั่น: ฟิสิกส์ชิ้นส่วนแยกออกจากกันตกลงล่าง
+          this.half1Vy += this.gravity * 1.5;
+          this.half2Vy += this.gravity * 1.5;
+          this.y += (this.half1Vy + this.half2Vy) / 2;
+          this.sliceTime++;
+          this.fade = Math.max(0, 1 - this.sliceTime / 40);
+        }
+      }
+
+      draw(ctx) {
+        if (!this.isSliced) {
+          drawFruit(ctx, this.type, this.x, this.y, this.r, this.label, this.angle, false, 1, 1);
+        } else {
+          // วาดครึ่งซ้าย
+          drawFruit(ctx, this.type, this.x, this.y, this.r, this.label, this.sliceAngle, true, -1, this.fade);
+          // วาดครึ่งขวา
+          drawFruit(ctx, this.type, this.x, this.y, this.r, this.label, this.sliceAngle, true, 1, this.fade);
+        }
+      }
+
+      // เช็คว่าเส้นตัด (Swipe) โดนผลไม้ลูกนี้หรือไม่
+      checkIntersection(x1, y1, x2, y2) {
+        if (this.isSliced) return false;
+
+        // คำนวณระยะห่างระหว่างจุดศูนย์กลางของผลไม้กับเส้นเชื่อมปลายนิ้ว
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.sqrt(dx*dx + dy*dy);
+        if (len === 0) return false;
+
+        // หาสัดส่วนโปรเจกต์ชันบนสเกลของเส้น
+        let t = ((this.x - x1) * dx + (this.y - y1) * dy) / (len * len);
+        t = Math.max(0, Math.min(1, t)); // จำกัดช่วงในเส้น Swipe
+
+        const closestX = x1 + t * dx;
+        const closestY = y1 + t * dy;
+
+        const distSq = (this.x - closestX) ** 2 + (this.y - closestY) ** 2;
+        return distSq < (this.r * 1.1) ** 2; // ยืดขยายรัศมีจับชนเพิ่มความสะดวกสบายในการกวาดมือ
+      }
+
+      slice() {
+        this.isSliced = true;
+        this.sliceAngle = this.angle;
+        this.half1Vy = this.vy - 3;
+        this.half2Vy = this.vy - 1;
+        sfx.playSlice();
+      }
+    }
+
+    // ==========================================
+    // 5. ตัวควบคุมระบบเกมหลัก (Game Engines)
+    // ==========================================
+    const config = {
+      roundLength: 15, // จำนวนข้อต่อหนึ่งรอบ
+    };
+
+    const state = {
+      score: 0,
+      currentQuestionIndex: 0,
+      activeQuestions: [], // ลำดับโจทย์ที่จะเล่นรอบนี้
+      currentQuestion: null,
+      fruits: [],
+      streak: 0,
+      isGameRunning: false,
+      controlMode: 'ar', // 'ar' หรือ 'mouse'
+      
+      // ตัวกรองความสมูทในการเลื่อนเมาส์/นิ้ว
+      cursorX: 0,
+      cursorY: 0,
+      targetCursorX: 0,
+      targetCursorY: 0,
+      cursorHistory: [], // เก็บประวัติวาดหางสายฟ้าพาดฟัน
+      isFingerDetected: false,
+      lastDetectionTime: 0
+    };
+
+    // อ้างอิง UI Elements
+    const dom = {
+      loadingScreen: document.getElementById('loadingScreen'),
+      startScreen: document.getElementById('startScreen'),
+      gameHUD: document.getElementById('gameHUD'),
+      summaryScreen: document.getElementById('summaryScreen'),
+      webcam: document.getElementById('webcam'),
+      gameCanvas: document.getElementById('gameCanvas'),
+      btnStartGame: document.getElementById('btnStartGame'),
+      btnRestart: document.getElementById('btnRestart'),
+      btnBackToHome: document.getElementById('btnBackToHome'),
+      btnQuit: document.getElementById('btnQuit'),
+      hudScore: document.getElementById('hudScore'),
+      hudProgress: document.getElementById('hudProgress'),
+      hudQuestion: document.getElementById('hudQuestion'),
+      hudControlStatus: document.getElementById('hudControlStatus'),
+      statusIndicator: document.getElementById('statusIndicator'),
+      cameraStatus: document.getElementById('cameraStatus'),
+      toggleControlMode: document.getElementById('toggleControlMode'),
+      finalScore: document.getElementById('finalScore'),
+      correctCount: document.getElementById('correctCount'),
+      accuracyRate: document.getElementById('accuracyRate'),
+      evaluationMsg: document.getElementById('evaluationMsg'),
+      scoreProgressCircle: document.getElementById('scoreProgressCircle'),
+      customAlert: document.getElementById('customAlert'),
+      alertMessage: document.getElementById('alertMessage')
+    };
+
+    const canvas = dom.gameCanvas;
+    const ctx = canvas.getContext('2d');
+
+    // ปรับหน้าจอแคนวาสอัตโนมัติ
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // ตัวแปรเก็บพิกัดสัมผัส/เมาส์สืบทอด
+    let isMouseDown = false;
+    canvas.addEventListener('mousedown', (e) => {
+      isMouseDown = true;
+      updateMousePos(e);
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      if (state.controlMode === 'mouse') {
+        updateMousePos(e);
+      }
+    });
+    canvas.addEventListener('mouseup', () => { isMouseDown = false; });
+    canvas.addEventListener('touchstart', (e) => {
+      isMouseDown = true;
+      updateTouchPos(e);
+    });
+    canvas.addEventListener('touchmove', (e) => {
+      updateTouchPos(e);
+    });
+    canvas.addEventListener('touchend', () => { isMouseDown = false; });
+
+    function updateMousePos(e) {
+      // จำลองเหมือนส่องกระจกเงาเพื่อการเชื่อมต่อที่สมบูรณ์
+      state.targetCursorX = canvas.width - e.clientX; 
+      state.targetCursorY = e.clientY;
+      state.isFingerDetected = true;
+      state.lastDetectionTime = Date.now();
+    }
+    function updateTouchPos(e) {
+      if (e.touches ? e.touches.length > 0 : false) {
+        state.targetCursorX = canvas.width - e.touches[0].clientX;
+        state.targetCursorY = e.touches[0].clientY;
+        state.isFingerDetected = true;
+        state.lastDetectionTime = Date.now();
+      }
+    }
+
+    // ฟังก์ชันสร้างคลื่นแจ้งเตือนข้อความ Custom Alert
+    function showAlert(msg) {
+      dom.alertMessage.innerText = msg;
+      dom.customAlert.classList.remove('hidden');
+      setTimeout(() => {
+        dom.customAlert.classList.remove('opacity-0', 'scale-95');
+        dom.customAlert.classList.add('opacity-100', 'scale-100');
+      }, 10);
+
+      setTimeout(() => {
+        dom.customAlert.classList.remove('opacity-100', 'scale-100');
+        dom.customAlert.classList.add('opacity-0', 'scale-95');
+        setTimeout(() => {
+          dom.customAlert.classList.add('hidden');
+        }, 300);
+      }, 2000);
+    }
+
+    // สุ่มหยิบชุดคำถามสำหรับรอบนี้
+    function selectRoundQuestions() {
+      generateQuestionBank();
+      const shuffled = [...questionBank].sort(() => 0.5 - Math.random());
+      state.activeQuestions = shuffled.slice(0, config.roundLength);
+      state.currentQuestionIndex = 0;
+      state.score = 0;
+    }
+
+    // เริ่มคำถามข้อถัดไป
+    function nextQuestion() {
+      if (state.currentQuestionIndex >= config.roundLength) {
+        endGame();
+        return;
+      }
+
+      state.currentQuestion = state.activeQuestions[state.currentQuestionIndex];
+      dom.hudProgress.innerText = `${state.currentQuestionIndex + 1}/${config.roundLength}`;
+      dom.hudQuestion.innerText = state.currentQuestion.questionText;
+
+      // จัดตั้งค่าผลไม้คำตอบ
+      spawnFruitsForQuestion();
+    }
+
+    // สร้างผลไม้ 3 ลูกที่มีตัวเลข
+    function spawnFruitsForQuestion() {
+      state.fruits = [];
+      const fruitTypes = ['watermelon', 'orange', 'lemon'];
+      
+      const answers = [
+        { value: state.currentQuestion.correctAnswer, isCorrect: true },
+        { value: state.currentQuestion.wrongAnswers[0], isCorrect: false },
+        { value: state.currentQuestion.wrongAnswers[1], isCorrect: false }
+      ];
+
+      // เขย่าคำตอบไม่ให้เรียงเดิมๆ
+      answers.sort(() => 0.5 - Math.random());
+
+      // กำหนดชนิดผลไม้แบบไม่ซ้ำกัน
+      const shuffledTypes = [...fruitTypes].sort(() => 0.5 - Math.random());
+
+      for (let i = 0; i < 3; i++) {
+        const fruit = new GameFruit(
+          shuffledTypes[i],
+          answers[i].value,
+          answers[i].isCorrect,
+          canvas.width,
+          canvas.height
+        );
+        
+        // จัดแนวระนาบแนวดิ่งเพื่อไม่ให้ทับซ้อนบดบังกันตอนกระโดด
+        fruit.x = (canvas.width / 4) * (i + 1);
+        fruit.vx = (Math.random() -
